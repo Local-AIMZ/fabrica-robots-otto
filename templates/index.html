@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Fábrica de Ottos - Simulación 20 Usuarios</title>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 10px; text-align: center; }
+    .panel { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px; max-width: 1120px; margin: 0 auto 10px; }
+    input, select, button { padding: 8px 12px; border-radius: 8px; border: none; font-size: 13px; }
+    button { background: #dc2626; color: #fff; font-weight: bold; cursor: pointer; transition: 0.15s; }
+    button:hover { background: #b91c1c; }
+    .btn-verde { background: #16a34a; }
+    .btn-verde:hover { background: #15803d; }
+    .btn-azul { background: #2563eb; }
+    .btn-azul:hover { background: #1d4ed8; }
+    .btn-gris { background: #475569; }
+    .grid-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+    .card-grupo { background: #0f172a; border: 2px solid #334155; border-radius: 10px; padding: 12px; }
+    .card-grupo h3 { margin: 0 0 6px; color: #38bdf8; }
+    .ipg-badge { background: #0f766e; color: #ccfbf1; padding: 3px 8px; border-radius: 6px; font-weight: bold; font-size: 12px; display: inline-block; margin: 4px 0; }
+    .hud { display: flex; justify-content: space-around; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: bold; font-size: 13px; }
+    canvas { background: #111827; border: 2px solid #475569; border-radius: 10px; width: 100%; max-width: 960px; height: auto; touch-action: none; }
+    .tip { color: #94a3b8; font-size: 11px; margin-top: 6px; }
+    /* Barra central superior de las 4 estrategias */
+    .barra-estrategias { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 960px; margin: 0 auto 8px; }
+    .est-btn { background: #0f172a; border: 2px solid #475569; border-radius: 8px; padding: 6px 4px; color: #cbd5e1; font-size: 11px; cursor: pointer; }
+    .est-btn strong { display: block; font-size: 12px; }
+    .est-btn.activa { background: #064e3b; border-color: #22c55e; color: #dcfce7; }
+    .est-estado { display: inline-block; margin-top: 3px; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; background: #334155; }
+    .est-btn.activa .est-estado { background: #22c55e; color: #052e16; }
+    /* Vista simultánea 2x2 de Administrador */
+    .grid-admin { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+    .mini-celula { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 8px; }
+    .mini-celula canvas { border-width: 1px; }
+    .admin-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 8px; text-align: left; }
+    .slider-item { background: #0f172a; padding: 8px; border-radius: 8px; border: 1px solid #334155; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+    th, td { border-bottom: 1px solid #334155; padding: 5px; text-align: center; }
+    .mobile-controls { display: none; justify-content: space-between; align-items: center; margin-top: 8px; padding: 4px; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; }
+    .dpad button { background: #334155; font-size: 18px; padding: 0; border-radius: 8px; user-select: none; }
+    .dpad button:active { background: #38bdf8; }
+    .btn-operar-movil { width: 118px; height: 92px; border-radius: 16px; background: #16a34a; font-size: 15px; }
+    @media (max-width: 820px), (pointer: coarse) {
+      .mobile-controls { display: flex; }
+      .barra-estrategias { grid-template-columns: repeat(2, 1fr); }
+      .grid-admin { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <h2 style="margin:4px 0 8px;">🤖 Fábrica Inmersiva: Robots Otto (4 Grupos · Máx. 20 Usuarios)</h2>
+
+  <!-- 1. VISTA GENERAL (LOBBY) -->
+  <div id="vistaLobby" class="panel">
+    <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; align-items:center;">
+      <input type="text" id="inpNombre" placeholder="Tu nombre (ej. Ana)" value="Operario">
+      <input type="password" id="inpClaveAdmin" placeholder="Clave Admin" style="width:130px;">
+      <button class="btn-azul" onclick="abrirAdmin()">🔐 Vista Administrador</button>
+    </div>
+    <p id="errLobby" style="color:#f87171; margin:6px 0;"></p>
+
+    <div class="grid-grupos" id="gridGrupos"></div>
+
+    <div style="margin-top:14px; border-top:1px solid #334155; padding-top:8px;">
+      <h4 style="margin:4px 0;">🏆 Ranking en Vivo — Productividad General (IPG = OK / [min × estaciones])</h4>
+      <table>
+        <thead>
+          <tr><th>Pos</th><th>Grupo</th><th>Ottos OK</th><th>Defectos</th><th>Calidad</th><th>Estaciones</th><th>IPG</th></tr>
+        </thead>
+        <tbody id="tablaRanking"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 2. VISTA DE ADMINISTRADOR (4 ESPACIOS SIMULTÁNEOS EN TIEMPO REAL) -->
+  <div id="vistaAdmin" class="panel" style="display:none;">
+    <div class="hud">
+      <button class="btn-gris" onclick="salirAdmin()">⬅️ Volver al Lobby</button>
+      <h3 style="margin:0; color:#38bdf8;">🛠️ Centro de Control Administrador (4 Células en Vivo)</h3>
+      <div>
+        <button class="btn-verde" onclick="socket.emit('admin_iniciar_todos')">▶️ Iniciar 4 Grupos</button>
+        <button onclick="socket.emit('admin_reset_todos')">🔄 Reset Global</button>
+      </div>
+    </div>
+
+    <div class="admin-box">
+      <div class="slider-item">
+        <label>1. Piernas: <strong id="val-piernas">12s</strong></label><br>
+        <input type="range" min="3" max="40" value="12" style="width:100%" oninput="cambiarTiempo('piernas', this.value)">
+      </div>
+      <div class="slider-item">
+        <label>2. Brazos: <strong id="val-brazos">10s</strong></label><br>
+        <input type="range" min="3" max="40" value="10" style="width:100%" oninput="cambiarTiempo('brazos', this.value)">
+      </div>
+      <div class="slider-item">
+        <label>3. Cabeza: <strong id="val-cabeza">10s</strong></label><br>
+        <input type="range" min="3" max="40" value="10" style="width:100%" oninput="cambiarTiempo('cabeza', this.value)">
+      </div>
+      <div class="slider-item">
+        <label>4. Inspección: <strong id="val-inspeccion">8s</strong></label><br>
+        <input type="range" min="3" max="40" value="8" style="width:100%" oninput="cambiarTiempo('inspeccion', this.value)">
+      </div>
+      <div class="slider-item">
+        <label>📦 Llegada MP: cada <strong id="val-llegada">5s</strong></label><br>
+        <input type="range" min="2" max="20" value="5" style="width:100%" oninput="cambiarLlegada(this.value)">
+      </div>
+    </div>
+
+    <!-- Cuadrícula 2x2 de las 4 células en tiempo real -->
+    <div class="grid-admin">
+      <div class="mini-celula">
+        <div id="adm-hdr-Grupo 1" style="font-size:12px; font-weight:bold; margin-bottom:4px;">Grupo 1</div>
+        <canvas id="adm-cv-Grupo 1" width="480" height="270"></canvas>
+      </div>
+      <div class="mini-celula">
+        <div id="adm-hdr-Grupo 2" style="font-size:12px; font-weight:bold; margin-bottom:4px;">Grupo 2</div>
+        <canvas id="adm-cv-Grupo 2" width="480" height="270"></canvas>
+      </div>
+      <div class="mini-celula">
+        <div id="adm-hdr-Grupo 3" style="font-size:12px; font-weight:bold; margin-bottom:4px;">Grupo 3</div>
+        <canvas id="adm-cv-Grupo 3" width="480" height="270"></canvas>
+      </div>
+      <div class="mini-celula">
+        <div id="adm-hdr-Grupo 4" style="font-size:12px; font-weight:bold; margin-bottom:4px;">Grupo 4</div>
+        <canvas id="adm-cv-Grupo 4" width="480" height="270"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. VISTA DE SIMULACIÓN DE CÉLULA (USUARIO) -->
+  <div id="vistaCelula" style="display:none;">
+    <div class="panel hud">
+      <button class="btn-gris" onclick="volverLobby()">⬅️ Vista General</button>
+      <div>🏭 <span id="lblGrupo"></span></div>
+      <div>⏱️ <span id="lblTiempo">300</span>s</div>
+      <div>✅ OK: <span id="lblOk" style="color:#4ade80;">0</span></div>
+      <div>⚠️ Def: <span id="lblDef" style="color:#f87171;">0</span></div>
+      <div>🎯 Cal: <span id="lblCal" style="color:#38bdf8;">90%</span></div>
+      <div>📈 IPG: <span id="lblIpg" style="color:#2dd4bf;">0.00</span></div>
+      <div>👥 <span id="lblJug">0/5</span></div>
+      <button class="btn-verde" onclick="iniciarTurno()">▶️ Iniciar</button>
+    </div>
+
+    <div class="panel" style="padding:10px;">
+      <!-- BARRA CENTRAL SUPERIOR: 4 ESTRATEGIAS DE OPERACIONES -->
+      <div style="font-size:12px; color:#cbd5e1; margin-bottom:4px;">
+        ⚡ Estrategias de Operaciones (<strong id="lblEstActivas">0</strong>/2 activas — clic para activar o desactivar):
+      </div>
+      <div class="barra-estrategias" id="barraEstrategias">
+        <div class="est-btn" id="btn-est-poka_yoke" onclick="toggleEstrategia('poka_yoke')">
+          <strong>1. Poka-Yoke</strong>
+          <span>Calidad: 90% → 95%</span><br>
+          <span class="est-estado" id="st-poka_yoke">DESACTIVADO</span>
+        </div>
+        <div class="est-btn" id="btn-est-standard_work" onclick="toggleEstrategia('standard_work')">
+          <strong>2. Standard Work</strong>
+          <span>Ciclo -20% | Calidad -3%</span><br>
+          <span class="est-estado" id="st-standard_work">DESACTIVADO</span>
+        </div>
+        <div class="est-btn" id="btn-est-5s" onclick="toggleEstrategia('5s')">
+          <strong>3. 5S</strong>
+          <span>Ciclo -10% | Calidad -5%</span><br>
+          <span class="est-estado" id="st-5s">DESACTIVADO</span>
+        </div>
+        <div class="est-btn" id="btn-est-slp" onclick="toggleEstrategia('slp')">
+          <strong>4. System Layout Plan.</strong>
+          <span>Ciclo -10% | Calidad -2%</span><br>
+          <span class="est-estado" id="st-slp">DESACTIVADO</span>
+        </div>
+      </div>
+
+      <canvas id="canvas" width="960" height="540"></canvas>
+      <div id="lblEvento" style="margin-top:6px; color:#facc15; font-weight:bold;">Esperando inicio de turno...</div>
+
+      <!-- Agregar o quitar estaciones extra en paralelo (máx. 2) -->
+      <div style="margin-top:8px; display:flex; justify-content:center; gap:6px; flex-wrap:wrap; align-items:center;">
+        <span style="font-size:12px;">Estaciones paralelas (<strong id="lblExtras">0</strong>/2):</span>
+        <select id="selExtra">
+          <option value="piernas">1. Piernas</option>
+          <option value="brazos">2. Brazos</option>
+          <option value="cabeza">3. Cabeza</option>
+          <option value="inspeccion">4. Inspección</option>
+        </select>
+        <button class="btn-azul" onclick="agregarExtra()">+ Agregar</button>
+        <button class="btn-gris" onclick="quitarExtra()">− Quitar</button>
+      </div>
+
+      <!-- Controles táctiles para celular -->
+      <div class="mobile-controls">
+        <div class="dpad">
+          <div></div>
+          <button ontouchstart="setTecla('arrowup',true)" ontouchend="setTecla('arrowup',false)">▲</button>
+          <div></div>
+          <button ontouchstart="setTecla('arrowleft',true)" ontouchend="setTecla('arrowleft',false)">◀</button>
+          <div></div>
+          <button ontouchstart="setTecla('arrowright',true)" ontouchend="setTecla('arrowright',false)">▶</button>
+          <div></div>
+          <button ontouchstart="setTecla('arrowdown',true)" ontouchend="setTecla('arrowdown',false)">▼</button>
+          <div></div>
+        </div>
+        <button class="btn-operar-movil" onclick="intentarOperar()">🔧<br>OPERAR</button>
+      </div>
+
+      <div class="tip">
+        PC: <strong>WASD / Flechas</strong> o clic en el piso para caminar · <strong>ESPACIO</strong> o clic en estación para operar. Celular: usa el D-pad y el botón <strong>OPERAR</strong>.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    let miSid = "";
+    let miGrupo = "";
+    let enAdmin = false;
+    let estado = null;
+    let ultimoResumen = null;
+    let tiempoAnim = 0;
+    let teclas = {};
+    let destinoClick = null;
+    let piezasEnTransito = [];
+
+    const ESTACIONES = [
+      { id: "piernas",    titulo: "1. PIERNAS",    sub: "Tronco + 2 piernas", x: 180, y: 140, color: "#3b82f6" },
+      { id: "brazos",     titulo: "2. BRAZOS",     sub: "Agregar 2 brazos",   x: 180, y: 400, color: "#8b5cf6" },
+      { id: "cabeza",     titulo: "3. CABEZA",     sub: "Agregar cabeza",     x: 780, y: 400, color: "#f59e0b" },
+      { id: "inspeccion", titulo: "4. INSPECCIÓN", sub: "Control QC",         x: 780, y: 140, color: "#10b981" }
+    ];
+
+    socket.emit("entrar_lobby");
+
+    function abrirAdmin() {
+      const clave = document.getElementById("inpClaveAdmin").value.trim();
+      socket.emit("admin_login", { clave });
+    }
+
+    socket.on("admin_login_error", d => {
+      document.getElementById("errLobby").innerText = d.msg;
+    });
+
+    socket.on("admin_login_ok", data => {
+      enAdmin = true;
+      ultimoResumen = data;
+      document.getElementById("errLobby").innerText = "";
+      document.getElementById("vistaLobby").style.display = "none";
+      document.getElementById("vistaAdmin").style.display = "block";
+      requestAnimationFrame(loopAdmin);
+    });
+
+    function salirAdmin() {
+      enAdmin = false;
+      socket.emit("admin_salir");
+      document.getElementById("vistaAdmin").style.display = "none";
+      document.getElementById("vistaLobby").style.display = "block";
+    }
+
+    function cambiarTiempo(est, val) {
+      document.getElementById("val-" + est).innerText = val + "s";
+      socket.emit("admin_actualizar_tiempo", { estacion: est, segundos: parseInt(val) });
+    }
+
+    function cambiarLlegada(val) {
+      document.getElementById("val-llegada").innerText = val + "s";
+      socket.emit("admin_actualizar_llegada", { segundos: parseInt(val) });
+    }
+
+    socket.on("resumen_global", data => {
+      ultimoResumen = data;
+      if (data.config) {
+        Object.entries(data.config.tiempos_seg).forEach(([k, v]) => {
+          const lbl = document.getElementById("val-" + k);
+          if (lbl) lbl.innerText = v + "s";
+        });
+        const lblL = document.getElementById("val-llegada");
+        if (lblL) lblL.innerText = data.config.tasa_llegada_seg + "s";
+      }
+
+      const grid = document.getElementById("gridGrupos");
+      if (grid) {
+        grid.innerHTML = "";
+        Object.values(data.grupos).forEach(g => {
+          const lleno = g.jugadores_count >= g.max_jugadores;
+          grid.innerHTML += `
+            <div class="card-grupo">
+              <h3>${g.nombre}</h3>
+              <div class="ipg-badge">IPG: ${g.ipg.toFixed(2)}</div>
+              <div>👥 ${g.jugadores_count}/${g.max_jugadores} operarios</div>
+              <div>✅ OK: <strong>${g.terminados}</strong> | ⚠️ Def: ${g.defectos} | 🎯 ${g.calidad_pct}%</div>
+              <div>⏱️ ${g.restante}s · ${g.corriendo ? "🟢 En marcha" : "⚪ En espera"}</div>
+              <div style="font-size:11px; color:#94a3b8; margin:4px 0;">Extras: ${g.estaciones_extra.length}/2 · Est: ${g.estrategias.length}/2</div>
+              <button ${lleno ? "disabled" : ""} onclick="unirseGrupo('${g.nombre}')">
+                ${lleno ? "Grupo Lleno" : "Entrar a " + g.nombre}
+              </button>
+            </div>`;
+        });
+      }
+
+      const tbody = document.getElementById("tablaRanking");
+      if (tbody) {
+        tbody.innerHTML = "";
+        Object.values(data.grupos).sort((a, b) => b.ipg - a.ipg).forEach((g, i) => {
+          tbody.innerHTML += `
+            <tr>
+              <td><strong>#${i + 1}</strong></td>
+              <td>${g.nombre}</td>
+              <td>${g.terminados}</td>
+              <td>${g.defectos}</td>
+              <td>${g.calidad_pct}%</td>
+              <td>${4 + g.estaciones_extra.length}</td>
+              <td><strong>${g.ipg.toFixed(2)}</strong></td>
+            </tr>`;
+        });
+      }
+    });
+
+    function unirseGrupo(grupo) {
+      const nombre = document.getElementById("inpNombre").value.trim() || "Operario";
+      socket.emit("unirse_grupo", { grupo, nombre });
+    }
+
+    socket.on("error_msg", d => { document.getElementById("errLobby").innerText = d.msg; });
+
+    socket.on("unido_grupo_ok", d => {
+      miSid = d.sid;
+      miGrupo = d.grupo;
+      document.getElementById("lblGrupo").innerText = miGrupo;
+      document.getElementById("vistaLobby").style.display = "none";
+      document.getElementById("vistaCelula").style.display = "block";
+      requestAnimationFrame(loop);
+    });
+
+    function volverLobby() {
+      socket.emit("volver_lobby", { grupo: miGrupo });
+      miGrupo = "";
+      document.getElementById("vistaCelula").style.display = "none";
+      document.getElementById("vistaLobby").style.display = "block";
+    }
+
+    function iniciarTurno() { socket.emit("iniciar_turno", { grupo: miGrupo }); }
+    function agregarExtra() { socket.emit("agregar_estacion_extra", { grupo: miGrupo, estacion: document.getElementById("selExtra").value }); }
+    function quitarExtra() { socket.emit("quitar_estacion_extra", { grupo: miGrupo, estacion: document.getElementById("selExtra").value }); }
+    function toggleEstrategia(key) { socket.emit("toggle_estrategia", { grupo: miGrupo, estrategia: key }); }
+    function setTecla(k, v) { teclas[k] = v; }
+
+    socket.on("estado_sala", sala => {
+      estado = sala;
+      document.getElementById("lblTiempo").innerText = sala.restante;
+      document.getElementById("lblOk").innerText = sala.terminados;
+      document.getElementById("lblDef").innerText = sala.defectos;
+      document.getElementById("lblCal").innerText = (sala.calidad_pct || 90) + "%";
+      document.getElementById("lblIpg").innerText = (sala.ipg || 0).toFixed(2);
+      document.getElementById("lblJug").innerText = Object.keys(sala.jugadores).length + "/5";
+      document.getElementById("lblEvento").innerText = sala.ultimo_evento;
+      document.getElementById("lblExtras").innerText = sala.estaciones_extra.length;
+      document.getElementById("lblEstActivas").innerText = sala.estrategias.length;
+
+      ["poka_yoke", "standard_work", "5s", "slp"].forEach(k => {
+        const activa = sala.estrategias.includes(k);
+        const btn = document.getElementById("btn-est-" + k);
+        const st = document.getElementById("st-" + k);
+        if (btn && st) {
+          btn.classList.toggle("activa", activa);
+          st.innerText = activa ? "ACTIVADO" : "DESACTIVADO";
+        }
+      });
+    });
+
+    socket.on("flujo_pieza", data => {
+      const mapa = {
+        piernas:    [ESTACIONES[0], ESTACIONES[1], 1],
+        brazos:     [ESTACIONES[1], ESTACIONES[2], 2],
+        cabeza:     [ESTACIONES[2], ESTACIONES[3], 3],
+        inspeccion: [ESTACIONES[3], { x: 930, y: 140 }, 4]
+      };
+      const ruta = mapa[data.desde];
+      if (ruta) {
+        piezasEnTransito.push({ fromX: ruta[0].x, fromY: ruta[0].y, toX: ruta[1].x, toY: ruta[1].y, t: 0, fase: ruta[2] });
+      }
+    });
+
+    window.addEventListener("keydown", e => {
+      teclas[e.key.toLowerCase()] = true;
+      if (e.code === "Space" && miGrupo && estado && estado.jugadores[miSid]) {
+        e.preventDefault();
+        intentarOperar();
+      }
+    });
+    window.addEventListener("keyup", e => { teclas[e.key.toLowerCase()] = false; });
+
+    canvas.addEventListener("click", e => {
+      if (!miGrupo || !estado || !estado.jugadores[miSid]) return;
+      const rect = canvas.getBoundingClientRect();
+      const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+      const yo = estado.jugadores[miSid];
+
+      for (const est of ESTACIONES) {
+        if (Math.hypot(cx - est.x, cy - est.y) < 88 && Math.hypot(yo.x - est.x, yo.y - est.y) < 155) {
+          socket.emit("operar_estacion", { grupo: miGrupo, estacion: est.id });
+          return;
+        }
+      }
+      destinoClick = { x: cx, y: cy };
+    });
+
+    function intentarOperar() {
+      if (!miGrupo || !estado || !estado.jugadores[miSid]) return;
+      const yo = estado.jugadores[miSid];
+      let cercana = null, minDist = 155;
+      for (const est of ESTACIONES) {
+        const d = Math.hypot(yo.x - est.x, yo.y - est.y);
+        if (d < minDist) { minDist = d; cercana = est; }
+      }
+      if (cercana) socket.emit("operar_estacion", { grupo: miGrupo, estacion: cercana.id });
+    }
+
+    function actualizarMovimiento() {
+      if (!miGrupo || !estado || !estado.jugadores[miSid]) return;
+      const yo = estado.jugadores[miSid];
+      let vx = 0, vy = 0, vel = 4;
+      if (teclas["w"] || teclas["arrowup"]) vy -= vel;
+      if (teclas["s"] || teclas["arrowdown"]) vy += vel;
+      if (teclas["a"] || teclas["arrowleft"]) vx -= vel;
+      if (teclas["d"] || teclas["arrowright"]) vx += vel;
+
+      if (vx !== 0 || vy !== 0) {
+        destinoClick = null;
+        yo.x = Math.max(60, Math.min(900, yo.x + vx));
+        yo.y = Math.max(60, Math.min(480, yo.y + vy));
+        socket.emit("mover_jugador", { grupo: miGrupo, x: yo.x, y: yo.y });
+      } else if (destinoClick) {
+        const dx = destinoClick.x - yo.x, dy = destinoClick.y - yo.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          yo.x += (dx / dist) * vel;
+          yo.y += (dy / dist) * vel;
+          socket.emit("mover_jugador", { grupo: miGrupo, x: yo.x, y: yo.y });
+        } else destinoClick = null;
+      }
+    }
+
+    function dibujarRobotOtto(c, x, y, fase, escala = 1) {
+      c.save();
+      c.translate(x, y);
+      c.scale(escala, escala);
+      c.fillStyle = "#e2e8f0";
+      c.fillRect(-10, -10, 20, 22);
+      if (fase >= 1) {
+        c.fillStyle = "#3b82f6";
+        c.fillRect(-9, 12, 6, 10);
+        c.fillRect(3, 12, 6, 10);
+      }
+      if (fase >= 2) {
+        c.fillStyle = "#8b5cf6";
+        c.fillRect(-16, -6, 6, 14);
+        c.fillRect(10, -6, 6, 14);
+      }
+      if (fase >= 3) {
+        c.fillStyle = "#f59e0b";
+        c.fillRect(-12, -26, 24, 16);
+        c.fillStyle = "#0f172a";
+        c.fillRect(-7, -21, 4, 4);
+        c.fillRect(3, -21, 4, 4);
+      }
+      c.restore();
+    }
+
+    function renderizarCelula(c, w, h, salaData, sidLocal, transito) {
+      c.save();
+      c.clearRect(0, 0, w, h);
+      const scale = w / 960;
+      c.scale(scale, scale);
+
+      // Zona central de la célula en U
+      c.fillStyle = "rgba(30,41,59,0.45)";
+      c.beginPath();
+      c.roundRect(290, 185, 380, 170, 18);
+      c.fill();
+      c.fillStyle = "#64748b";
+      c.font = "bold 14px Arial";
+      c.textAlign = "center";
+      c.fillText("CÉLULA DE TRABAJO EN U", 480, 260);
+      c.font = "12px Arial";
+      c.fillText(`${salaData ? salaData.nombre : ""} · Cal: ${salaData ? salaData.calidad_pct : 90}%`, 480, 282);
+
+      // Fajas transportadoras
+      c.save();
+      c.strokeStyle = "#334155";
+      c.lineWidth = 38;
+      c.lineJoin = "round";
+      c.beginPath();
+      c.moveTo(40, 140);
+      c.lineTo(180, 140);
+      c.lineTo(180, 400);
+      c.lineTo(780, 400);
+      c.lineTo(780, 140);
+      c.lineTo(940, 140);
+      c.stroke();
+      c.strokeStyle = "#64748b";
+      c.lineWidth = 3;
+      c.setLineDash([12, 16]);
+      c.lineDashOffset = -(tiempoAnim * 1.6);
+      c.stroke();
+      c.restore();
+
+      // Estaciones
+      ESTACIONES.forEach(est => {
+        const wip = salaData ? salaData.wip[est.id] : 0;
+        const prog = salaData ? salaData.progreso_est[est.id] : 0;
+        const activa = salaData && salaData.maquina_activa[est.id];
+        const extras = salaData ? salaData.estaciones_extra.filter(x => x === est.id).length : 0;
+        const esCuello = wip >= 5;
+
+        if (extras > 0) {
+          c.save();
+          c.strokeStyle = "#0ea5e9";
+          c.lineWidth = 3;
+          c.setLineDash([5, 5]);
+          const dir = est.x < 480 ? 1 : -1;
+          for (let i = 1; i <= extras; i++) {
+            const ox = est.x + dir * (110 + (i - 1) * 44);
+            c.beginPath();
+            c.moveTo(est.x + dir * 85, est.y);
+            c.lineTo(ox, est.y);
+            c.stroke();
+            c.fillStyle = "#0c4a6e";
+            c.fillRect(ox - 18, est.y - 24, 36, 48);
+            c.fillStyle = "#38bdf8";
+            c.font = "bold 10px Arial";
+            c.textAlign = "center";
+            c.fillText("P" + i, ox, est.y + 4);
+          }
+          c.restore();
+        }
+
+        c.save();
+        c.translate(est.x, est.y);
+        c.fillStyle = "#1e293b";
+        c.strokeStyle = esCuello ? "#ef4444" : est.color;
+        c.lineWidth = esCuello ? 4 : 3;
+        c.beginPath();
+        c.roundRect(-85, -62, 170, 124, 12);
+        c.fill();
+        c.stroke();
+
+        const pulso = activa ? Math.sin(tiempoAnim * 0.5) * 10 : Math.sin(tiempoAnim * 0.08) * 3;
+        c.fillStyle = "#475569";
+        c.fillRect(-38, -54, 76, 18);
+        c.fillStyle = activa ? "#22c55e" : est.color;
+        c.fillRect(-18, -36 + pulso, 36, 18);
+
+        c.fillStyle = esCuello ? "#ef4444" : (wip === 0 ? "#facc15" : "#22c55e");
+        c.beginPath();
+        c.arc(-68, -44, 7, 0, Math.PI * 2);
+        c.fill();
+
+        if (extras > 0) {
+          c.fillStyle = "#0ea5e9";
+          c.fillRect(42, -56, 38, 16);
+          c.fillStyle = "#000";
+          c.font = "bold 10px Arial";
+          c.textAlign = "center";
+          c.fillText(`+${extras} MQ`, 61, -44);
+        }
+
+        if (est.id === "inspeccion") {
+          c.strokeStyle = activa ? "#4ade80" : "rgba(74,222,128,0.45)";
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(-25, -18 + pulso);
+          c.lineTo(25, -18 + pulso);
+          c.stroke();
+        }
+
+        c.fillStyle = "#f8fafc";
+        c.font = "bold 13px Arial";
+        c.textAlign = "center";
+        c.fillText(est.titulo, 0, 22);
+        c.fillStyle = "#94a3b8";
+        c.font = "11px Arial";
+        c.fillText(est.sub, 0, 36);
+
+        c.fillStyle = esCuello ? "#ef4444" : "#eab308";
+        c.fillRect(-40, 42, 80, 16);
+        c.fillStyle = "#000";
+        c.font = "bold 11px Arial";
+        c.fillText("WIP: " + wip, 0, 54);
+
+        c.fillStyle = "#0f172a";
+        c.fillRect(-60, -68, 120, 8);
+        c.fillStyle = "#22c55e";
+        c.fillRect(-60, -68, Math.min(120, (120 * prog) / 100), 8);
+
+        if (wip > 0) {
+          const fase = ESTACIONES.findIndex(e => e.id === est.id);
+          dibujarRobotOtto(c, 0, -6, fase, 0.72);
+        }
+        c.restore();
+      });
+
+      if (transito) {
+        for (let i = transito.length - 1; i >= 0; i--) {
+          const p = transito[i];
+          p.t += 0.025;
+          if (p.t >= 1) { transito.splice(i, 1); continue; }
+          dibujarRobotOtto(c, p.fromX + (p.toX - p.fromX) * p.t, p.fromY + (p.toY - p.fromY) * p.t, p.fase, 0.8);
+        }
+      }
+
+      if (salaData && salaData.jugadores) {
+        Object.entries(salaData.jugadores).forEach(([sid, jug]) => {
+          c.save();
+          c.translate(jug.x, jug.y);
+          if (sidLocal && sid === sidLocal) {
+            c.strokeStyle = "#fff";
+            c.lineWidth = 2;
+            c.beginPath();
+            c.arc(0, 0, 24, 0, Math.PI * 2);
+            c.stroke();
+          }
+          c.fillStyle = jug.color;
+          c.beginPath();
+          c.arc(0, 0, 18, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = "#0f172a";
+          c.font = "bold 14px Arial";
+          c.textAlign = "center";
+          c.fillText("👷", 0, 5);
+          c.fillStyle = "#f8fafc";
+          c.font = "bold 12px Arial";
+          c.fillText(`${jug.nombre} (${jug.acciones})`, 0, -28);
+          c.restore();
+        });
+      }
+      c.restore();
+    }
+
+    function loop() {
+      if (!miGrupo) return;
+      tiempoAnim++;
+      actualizarMovimiento();
+      renderizarCelula(ctx, canvas.width, canvas.height, estado, miSid, piezasEnTransito);
+      requestAnimationFrame(loop);
+    }
+
+    function loopAdmin() {
+      if (!enAdmin) return;
+      tiempoAnim++;
+      if (ultimoResumen && ultimoResumen.grupos) {
+        ["Grupo 1", "Grupo 2", "Grupo 3", "Grupo 4"].forEach(g => {
+          const gData = ultimoResumen.grupos[g];
+          const cv = document.getElementById("adm-cv-" + g);
+          const hdr = document.getElementById("adm-hdr-" + g);
+          if (cv && gData) {
+            renderizarCelula(cv.getContext("2d"), cv.width, cv.height, gData, null, null);
+            hdr.innerText = `${g} | 👥 ${gData.jugadores_count}/5 | ✅ ${gData.terminados} | ⚠️ ${gData.defectos} | IPG: ${gData.ipg.toFixed(2)} | Est: ${gData.estrategias.length}/2 | Ext: ${gData.estaciones_extra.length}/2`;
+          }
+        });
+      }
+      requestAnimationFrame(loopAdmin);
+    }
+  </script>
+</body>
+</html>
